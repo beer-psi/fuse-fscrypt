@@ -5,6 +5,8 @@
 
 #include <openssl/evp.h>
 
+#include "fscrypt.h"
+
 struct GameKeyEntry {
     char id[4];
     uint8_t key[16];
@@ -48,6 +50,13 @@ int hmac_sha1(const uint8_t *key, size_t key_len,
               const uint8_t *data, size_t data_len,
               uint8_t out[20]);
 
+/**
+ * Derive the IV for a file.
+ */
+int derive_file_iv(const uint8_t base_iv[16],
+                    const struct Timestamp* timestamp,
+                    uint8_t out_iv[16]);
+
 /*
  * Derive the per-page IV.
  *
@@ -55,9 +64,6 @@ int hmac_sha1(const uint8_t *key, size_t key_len,
  * offset  : byte offset of the page within the *decrypted* image
  *           (page 0 → 0, page 1 → 4096, …)
  * out_iv  : 16 bytes written
- *
- * Algorithm (mirrors the reference Python):
- *   out_iv[i] = base_iv[i] ^ ((offset >> (8 * (i % 8))) & 0xFF)
  */
 void derive_page_iv(const uint8_t base_iv[16], uint64_t offset,
                     uint8_t out_iv[16]);

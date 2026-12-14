@@ -33,7 +33,7 @@ struct __attribute__((packed)) BootID {
     enum AppType type;
     // The sequence number of this image, in case of patches.
     uint8_t sequence_number;
-    // Whether the IV for this image must be derived (unknown method) instead of
+    // Whether the IV for this image must be derived instead of
     // being a fixed known value.
     bool derive_iv;
     // The application's ID.

@@ -117,6 +117,55 @@ int hmac_sha1(const uint8_t *key, size_t key_len,
     return 0;
 }
 
+int derive_file_iv(const uint8_t base_iv[16],
+                    const struct Timestamp* timestamp,
+                    uint8_t out_iv[16])
+{
+    char dt[15] = { 0 };
+    int result = 0;
+
+    snprintf(dt, sizeof(dt), "%04u%02u%02u%02u%02u%02u",
+        timestamp->year, timestamp->month, timestamp->day,
+        timestamp->hour, timestamp->minute, timestamp->second);
+
+    // Extremely gross hack but we're expecting only digits in this string.
+    // This is to ensure that the data is actually UTF-16 LE encoded, since
+    // mbstowcs and whatever else is implementation defined.
+    uint8_t wdt[64] = { 0 };
+
+    for (int i = 0; i < 15; i++) {
+        wdt[i * 2] = dt[i];
+    }
+
+    EVP_MD_CTX* md5ctx = EVP_MD_CTX_new();
+    uint32_t digestlen = EVP_MD_size(EVP_md5());
+    uint8_t* digest = OPENSSL_malloc(digestlen);
+
+    if (
+        md5ctx != nullptr
+        && digest != nullptr
+        && EVP_DigestInit_ex(md5ctx, EVP_md5(), nullptr) == 1
+        && EVP_DigestUpdate(md5ctx, wdt, sizeof(wdt)) == 1
+        && EVP_DigestFinal_ex(md5ctx, digest, &digestlen) == 1
+    ) {
+        for (int i = 0; i < 16; i++) {
+            out_iv[i] = (base_iv[i] + digest[i]) & 0xFF;
+        }
+
+        result = 1;
+    }
+
+    if (digest != nullptr) {
+        OPENSSL_free(digest);
+    }
+
+    if (md5ctx != nullptr) {
+        EVP_MD_CTX_free(md5ctx);
+    }
+
+    return result;
+}
+
 #ifdef __SSE2__
 // https://github.com/proeren2002/unsegaREBORN
 // SPDX-License-Identifier: UNLICENSE

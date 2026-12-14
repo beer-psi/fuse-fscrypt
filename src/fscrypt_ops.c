@@ -1,6 +1,6 @@
 #include "fscrypt_ops.h"
-#include "crypto.h"
 #include "src/cache.h"
+#include "src/crypto.h"
 
 #include <errno.h>
 #include <inttypes.h>
@@ -279,8 +279,12 @@ int fscrypt_open_container(const char    *path,
                 }
 
                 if (!iv_known) {
-                    memcpy(s->file_iv, OPTION_IV, sizeof(OPTION_IV));
-                    iv_known = true;
+                    if (s->bootid.derive_iv) {
+                        iv_known = derive_file_iv(OPTION_IV, &s->bootid.timestamp, s->file_iv) == 1;
+                    } else {
+                        memcpy(s->file_iv, OPTION_IV, sizeof(OPTION_IV));
+                        iv_known = true;
+                    }
                 }
             } else {
                 uint8_t derived_apm3_key[16], derived_apm3_iv[16], encrypted_header[16], decrypted_header[16];
@@ -315,8 +319,12 @@ int fscrypt_open_container(const char    *path,
                     }
 
                     if (!iv_known) {
-                        memcpy(s->file_iv, OPTION_IV, sizeof(OPTION_IV));
-                        iv_known = true;
+                        if (s->bootid.derive_iv) {
+                            iv_known = derive_file_iv(OPTION_IV, &s->bootid.timestamp, s->file_iv) == 1;
+                        } else {
+                            memcpy(s->file_iv, OPTION_IV, sizeof(OPTION_IV));
+                            iv_known = true;
+                        }
                     }
                 }
             }
@@ -355,17 +363,23 @@ int fscrypt_open_container(const char    *path,
                 }
 
                 if (!iv_known) {
-                    memcpy(s->file_iv, keys->iv, sizeof(keys->iv));
-                    iv_known = true;
+                    if (s->bootid.derive_iv) {
+                        iv_known = derive_file_iv(keys->iv, &s->bootid.timestamp, s->file_iv) == 1;
+                    } else {
+                        memcpy(s->file_iv, keys->iv, sizeof(keys->iv));
+                        iv_known = true;
+                    }
                 }
             }
         }
     }
 
-    // If IV is still unknown of the image uses a "derived" IV, try to guess the IV
+    // If IV is still unknown, try to guess the IV.
     // This is basically done by decrypting the first 16 bytes of the image with
     // the exFAT/NTFS header and see if it makes sense.
-    if (!iv_known || s->bootid.derive_iv) {
+    if (!iv_known) {
+        fprintf(stderr, "Could not calculate IV for the image, falling back to brute force with exFAT/NTFS disk image headers.\n");
+
         const uint8_t* expected_header = nullptr;
         uint8_t encrypted_header[16];
         uint8_t decrypted_header[16];

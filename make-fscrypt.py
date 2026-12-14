@@ -6,6 +6,7 @@
 # ]
 # ///
 # pyright: reportMissingTypeStubs=false, reportOperatorIssue=false, reportUnknownArgumentType=false, reportUnknownMemberType=false
+import hashlib
 from math import ceil
 import os
 import secrets
@@ -31,7 +32,7 @@ from construct import (
 ENCRYPTION_KEY = bytes.fromhex("5c84a9e726eaa5dd351f2b0750c23697")
 ENCRYPTION_IV = bytes.fromhex("c063bf6f562d084d7963c987f5281761")
 INPUT_FILE = "image.exfat"  # Should not be encrypted.
-OUTPUT_FILE = "option.opt"
+OUTPUT_FILE = "SDHD_A300_20260424230700_0.opt"
 BOOTID = {
     "unk1": 0x01,  # Ocassionally you'll see this be 0.
     "type": 0x02,  # 0: OS, 1: App, 2: Option
@@ -39,18 +40,18 @@ BOOTID = {
 
     # If this is enabled, the container should be decrypted with a derived IV. The derivation algorithm is unknown.
     "derive_iv": 0,
-    
-    "game_id": b"SDGS",
+
+    "game_id": b"SDHD",
     "game_timestamp": {
-        "year": 2023,
-        "month": 12,
-        "day": 28,
-        "hour": 16,
-        "minute": 34,
-        "second": 43,
+        "year": 2026,
+        "month": 4,
+        "day": 24,
+        "hour": 23,
+        "minute": 7,
+        "second": 0,
         "milli": 0,
     },
-    "game_version": b"A041",
+    "game_version": b"A300",
     "block_size": 0x40000,
     "header_block_count": 8,
     "unk2": 0,
@@ -72,13 +73,13 @@ BOOTID = {
         "minor": 0,
         "major": 0,
     },
-    
+
     "os_version": {
         "release": 1,
         "minor": 54,
         "major": 80,
     },
-    
+
     # Depending on the app/opt/pack, this might have some text in it.
     "strings": b"\x00" * 0x27AC,
 }
@@ -161,6 +162,13 @@ BootID = Struct(
 
 def get_page_iv(iv: bytes, offset: int):
     return bytes(x ^ (offset >> (8 * (i % 8))) & 0xFF for (i, x) in enumerate(iv))
+
+
+if BOOTID["derive_iv"]:
+    ts = BOOTID["game_timestamp"]
+    dt = f"{ts['year']:04}{ts['month']:02}{ts['day']:02}{ts['hour']:02}{ts['minute']:02}{ts['second']:02}"
+    dt_hash = hashlib.md5(dt.encode("utf-16-le").ljust(64, b"\x00")).digest()
+    ENCRYPTION_IV = bytes([(a + b) & 0xFF for (a, b) in zip(dt_hash, ENCRYPTION_IV)])
 
 
 filesize = os.stat(INPUT_FILE).st_size

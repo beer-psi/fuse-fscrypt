@@ -144,7 +144,7 @@ To create an exFAT disk image on a file (`mkfs.exfat` from [`exfatprogs`]):
 [`exfatprogs`]: https://github.com/exfatprogs/exfatprogs
 
 ```sh
-dd if=/dev/zero of=image.ntfs bs=262144 count=16
+dd if=/dev/zero of=image.exfat bs=262144 count=16
 mkfs.exfat -s 4096 -c 4096 -b 128K -f -C image.exfat
 # parameters chosen to match official images as closely as possible
 ```

@@ -10,7 +10,7 @@
 #include <openssl/evp.h>
 
 #include "cache.h"
-#include "fscrypt.h"
+#include "crypto.h"
 
 /** Size of the encrypted BootID area at the start of the container. */
 #define FSCRYPT_BOOT_SIZE       10240U
