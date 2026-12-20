@@ -1,57 +1,69 @@
+#!/usr/bin/env uv run
 # /// script
 # requires-python = ">=3.12"
 # dependencies = [
 #     "construct",
-#     "pycryptodome",
+#     "cryptography",
 # ]
 # ///
-# pyright: reportMissingTypeStubs=false, reportOperatorIssue=false, reportUnknownArgumentType=false, reportUnknownMemberType=false
 import hashlib
-from math import ceil
+import hmac
 import os
 import secrets
 import struct
 import time
 import zlib
+from math import ceil
 
-from Crypto.Cipher import AES, PKCS1_OAEP
-from Crypto.Hash import HMAC, SHA1
-from Crypto.PublicKey import RSA
 from construct import (
+    Array,
     Bytes,
     Const,
     IfThenElse,
+    Int8ul,
     Int16ul,
     Int32ul,
     Int64ul,
-    Int8ul,
+    PaddedString,
+    Padding,
     Struct,
 )
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
 # ---- Configuration
-ENCRYPTION_KEY = bytes.fromhex("5c84a9e726eaa5dd351f2b0750c23697")
-ENCRYPTION_IV = bytes.fromhex("c063bf6f562d084d7963c987f5281761")
-INPUT_FILE = "image.exfat"  # Should not be encrypted.
-OUTPUT_FILE = "SDHD_A300_20260424230700_0.opt"
+ENCRYPTION_KEY = bytes.fromhex("3abd00d7a820ce862eaf474bf6c8f33e")
+ENCRYPTION_IV = bytes.fromhex("0f1e7eea78da7e037e0552c2843e1b6a")
+INPUT_FILE = "SDHD_2.50.00_20260518110527_0.ntfs"  # Should not be encrypted.
+OUTPUT_FILE = "SDHD_2.50.00_20260518110527_0.app"
 BOOTID = {
-    "unk1": 0x01,  # Ocassionally you'll see this be 0.
-    "type": 0x02,  # 0: OS, 1: App, 2: Option
+    "model_type": 1,  # Ocassionally you'll see this be 0.
+    "image_type": 1,  # 0: OS, 1: App, 2: Option
     "sequence_number": 0,  # Only applies to app patches.
 
-    # If this is enabled, the container should be decrypted with a derived IV. The derivation algorithm is unknown.
+    # If this is enabled and model_type is 0x01, then the image should be
+    # decrypted with a custom IV derived from the base IV and the game
+    # timestamp. See below for the algorithm.
     "derive_iv": 0,
 
     "game_id": b"SDHD",
     "game_timestamp": {
         "year": 2026,
-        "month": 4,
-        "day": 24,
-        "hour": 23,
-        "minute": 7,
-        "second": 0,
+        "month": 5,
+        "day": 18,
+        "hour": 11,
+        "minute": 5,
+        "second": 27,
         "milli": 0,
     },
-    "game_version": b"A300",
+    "game_version": {
+        "major": 2,
+        "minor": 50,
+        "release": 0,
+    },
     "block_size": 0x40000,
     "header_block_count": 8,
     "unk2": 0,
@@ -75,13 +87,94 @@ BOOTID = {
     },
 
     "os_version": {
+        "major": 100,
+        "minor": 51,
         "release": 1,
-        "minor": 54,
-        "major": 80,
     },
 
     # Depending on the app/opt/pack, this might have some text in it.
-    "strings": b"\x00" * 0x27AC,
+    "strings": [
+        "CHUNITHM NEW",
+        "CHUNITHM NEW",
+        "应用",
+        "",
+        "",
+        "",
+        "",
+        "",
+
+        "Credit(s) to start",
+        "クレジットでスタート",
+        "以信用开始",
+        "",
+        "",
+        "",
+        "",
+        "",
+
+        "Credit(s) to continue",
+        "クレジットでコンティニュー",
+        "以信用继续",
+        "",
+        "",
+        "",
+        "",
+        "",
+
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+    ],
 }
 # ----
 
@@ -98,7 +191,7 @@ SIGKEY = bytes.fromhex(
 # The header metadata contains the timestamp when the container is
 # created, and the path to the original file, then just a bunch of random
 # bytes. The private key used to decrypt the header metadata is unknown.
-HEADER_META_PUBKEY = RSA.import_key("""-----BEGIN PUBLIC KEY-----
+HEADER_META_PUBKEY: RSAPublicKey = load_pem_public_key(b"""-----BEGIN PUBLIC KEY-----
 MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEA8f+6o4yvruBLMM2S7eDb
 zj/qyJXzAS0y2EYsuG1as/iypwfPnE2gf8H1s6WQmyACt1AKHUx/wQ8BFiq3iPTf
 8a5A7JL0j8GvM1wnxK5uvh9DjI87zvT//lG87w85g6FjiIF8L1VnsTWayR7RCPA6
@@ -112,7 +205,7 @@ lvn7AFIAkcdKVV83Y+xWIvbw5NPT6iyeoXxv+/w+oqcstU4DiiAZp1gJuMABxWki
 o9b87jSZx0qORHqXjdNZsM1yZO+/A2VT2xeBTpW/UOAfIDC0aOhAD6rtAix45d4+
 ehEDoy8d0wPMyN3VrZ8J2l0CAwEAAQ==
 -----END PUBLIC KEY-----
-""")
+""")  # ty: ignore[invalid-assignment]
 # ----
 
 # ---- Constants. Don't edit.
@@ -140,13 +233,13 @@ Version = Struct(
 BootID = Struct(
     "length" / Const(0x2800, Int32ul),
     "magic" / Const(b"BTID", Bytes(4)),
-    "unk1" / Int8ul,
-    "type" / Int8ul,
+    "model_type" / Int8ul,
+    "image_type" / Int8ul,
     "sequence_number" / Int8ul,
     "derive_iv" / Int8ul,
     "game_id" / Bytes(4),
     "game_timestamp" / Timestamp,
-    "game_version" / IfThenElse(lambda ctx: ctx.type == 0x02, Bytes(4), Version),
+    "game_version" / IfThenElse(lambda ctx: ctx.image_type == 0x02, Bytes(4), Version),
     "block_count" / Int64ul,
     "block_size" / Int64ul,
     "header_block_count" / Int64ul,
@@ -156,7 +249,8 @@ BootID = Struct(
     "orig_timestamp" / Timestamp,
     "orig_version" / Version,
     "os_version" / Version,
-    "strings" / Bytes(0x27AC),
+    Padding(0x3AC),
+    "strings" / Array(0x48, PaddedString(0x80, "utf-8")),
 )
 
 
@@ -176,14 +270,24 @@ BOOTID["block_count"] = ceil(filesize / BOOTID["block_size"]) + 8
 
 header_key = secrets.token_bytes(16)
 header_iv = secrets.token_bytes(16)
-encrypted_keypair = PKCS1_OAEP.new(HEADER_META_PUBKEY).encrypt(header_key + header_iv)
+encrypted_keypair = HEADER_META_PUBKEY.encrypt(
+    header_key + header_iv,
+    padding.OAEP(
+        padding.MGF1(hashes.SHA256()),
+        algorithm=hashes.SHA256(),
+        label=None,
+    )
+)
 header_meta = struct.pack("<Q", int(time.time())) + os.path.abspath(INPUT_FILE).encode(
     "utf-8"
 ) + b"\x00"
 header_meta += secrets.token_bytes(
     BOOTID["block_size"] - len(header_meta) - len(encrypted_keypair)
 )
-header_meta = encrypted_keypair + AES.new(header_key, AES.MODE_CBC, header_iv).encrypt(header_meta)
+
+header_cipher = Cipher(algorithms.AES(header_key), modes.CBC(header_iv))
+header_cipher_enc = header_cipher.encryptor()
+header_meta = encrypted_keypair + header_cipher_enc.update(header_meta) + header_cipher_enc.finalize()
 header_meta_crc32 = zlib.crc32(header_meta)
 block_crc32s = [
     0,
@@ -198,10 +302,11 @@ block_crc32s = [
 
 with open(INPUT_FILE, "rb") as fin, open(OUTPUT_FILE, "w+b") as fout:
     # Write the bootID.
-    cipher = AES.new(BTKEY, AES.MODE_CBC, BTIV)
+    cipher = Cipher(algorithms.AES(BTKEY), modes.CBC(BTIV))
+    encryptor = cipher.encryptor()
     bootid = BootID.build(BOOTID)
     bootid_crc32 = zlib.crc32(bootid)
-    bootid_bytes = cipher.encrypt(struct.pack("<I", bootid_crc32) + bootid)
+    bootid_bytes = encryptor.update(struct.pack("<I", bootid_crc32) + bootid) + encryptor.finalize()
 
     _ = fout.write(bootid_bytes)
 
@@ -227,8 +332,9 @@ with open(INPUT_FILE, "rb") as fin, open(OUTPUT_FILE, "w+b") as fout:
         if contents_len < 4096:
             contents += b"\x00" * (4096 - contents_len)
 
-        cipher = AES.new(ENCRYPTION_KEY, AES.MODE_CBC, page_iv)
-        encrypted = cipher.encrypt(contents)
+        cipher = Cipher(algorithms.AES(ENCRYPTION_KEY), modes.CBC(page_iv))
+        encryptor = cipher.encryptor()
+        encrypted = encryptor.update(contents) + encryptor.finalize()
         total_written += fout.write(encrypted)
         block_crc32 = zlib.crc32(encrypted, block_crc32)
 
@@ -242,8 +348,9 @@ with open(INPUT_FILE, "rb") as fin, open(OUTPUT_FILE, "w+b") as fout:
 
         while null_byte_count > 0:
             page_iv = get_page_iv(ENCRYPTION_IV, total_written)
-            cipher = AES.new(ENCRYPTION_KEY, AES.MODE_CBC, page_iv)
-            encrypted = cipher.encrypt(b"\x00" * 4096)
+            cipher = Cipher(algorithms.AES(ENCRYPTION_KEY), modes.CBC(page_iv))
+            encryptor = cipher.encryptor()
+            encrypted = encryptor.update(b"\x00" * 4096) + encryptor.finalize()
             total_written += fout.write(encrypted)
             block_crc32 = zlib.crc32(encrypted, block_crc32)
 
@@ -272,16 +379,16 @@ with open(INPUT_FILE, "rb") as fin, open(OUTPUT_FILE, "w+b") as fout:
 
     # Calculate the HMAC signature.
     _ = fout.seek(0x2A00)
-    hmac = HMAC.new(SIGKEY, digestmod=SHA1)
+    hmacobj = hmac.new(SIGKEY, digestmod=hashlib.sha1)
     to_read = BOOTID["block_size"] * 8 - 0x2A00
 
     while to_read > 0:
         block = fout.read(min(0x1000, to_read))
         if len(block) == 0:
-            raise Exception("Ran out of data making the signature.")
+            raise Exception("Ran out of data making the signature.")  # noqa: TRY002
 
-        _ = hmac.update(block)
+        _ = hmacobj.update(block)
         to_read -= len(block)
 
     _ = fout.seek(0x2800)
-    _ = fout.write(hmac.digest())
+    _ = fout.write(hmacobj.digest())
