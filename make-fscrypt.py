@@ -259,6 +259,8 @@ def get_page_iv(iv: bytes, offset: int):
 
 
 if BOOTID["derive_iv"]:
+    # Note that SEGA's drivers actually obtain this timestamp from the filename,
+    # so your files must be appropriately named to mount successfully!
     ts = BOOTID["game_timestamp"]
     dt = f"{ts['year']:04}{ts['month']:02}{ts['day']:02}{ts['hour']:02}{ts['minute']:02}{ts['second']:02}"
     dt_hash = hashlib.md5(dt.encode("utf-16-le").ljust(64, b"\x00")).digest()
